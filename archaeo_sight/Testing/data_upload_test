@@ -1,0 +1,88 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'dart:io';
+import 'package:path/path.dart' as p;
+import 'package:archaeo_sight/widgets/data_upload.dart';
+
+void main() {
+  group('normalizeToPPM', () {
+    test('converts percentage with % to ppm', () {
+      expect(normalizeToPPM(2.5, 'Fe%'), equals(25000.0));
+    });
+
+    test('returns ppm unchanged for ppm header', () {
+      expect(normalizeToPPM(150.0, 'Fe ppm'), equals(150.0));
+    });
+
+    test('converts low value without unit to ppm', () {
+      expect(normalizeToPPM(0.5, 'Fe'), equals(5000.0));
+    });
+
+    test('returns value unchanged for high value without unit', () {
+      expect(normalizeToPPM(500.0, 'Fe'), equals(500.0));
+    });
+
+    test('returns 0.0 for non-numeric input', () {
+      expect(normalizeToPPM('abc', 'Fe'), equals(0.0));
+    });
+  });
+
+  group('extractCleanedRow', () {
+    final headers = ['Fe', 'Ca', 'Ti', 'Fe+/-'];
+    final row = [1.0, 2.0, 3.0, 0.1];
+    final expected = {'Fe': 10000.0, 'Ca': 20000.0, 'Ti': 30000.0};
+
+    test('extracts and normalizes expected elements', () {
+      final result = extractCleanedRow(headers, row, expected.keys.toSet());
+      expect(result['Fe'], equals(10000.0));
+      expect(result['Ca'], equals(20000.0));
+      expect(result['Ti'], equals(30000.0));
+    });
+
+    test('fills missing elements with 0.0', () {
+      final result = extractCleanedRow(['Fe'], [1.0], {'Fe', 'Ca'});
+      expect(result['Fe'], isNotNull);
+      expect(result['Ca'], equals(0.0));
+    });
+  });
+
+  group('parseCsv', () {
+    test('parses a simple CSV file correctly', () async {
+      final tempDir = await Directory.systemTemp.createTemp('csv_test');
+      final file = File(p.join(tempDir.path, 'test.csv'));
+      await file.writeAsString('Fe,Ca\n1.0,2.0\n3.0,4.0');
+
+      final result = await parseCsv(file);
+      expect(result.length, equals(3));
+      expect(result[0], equals(['Fe', 'Ca']));
+      expect(result[1], equals([1.0, 2.0]));
+      expect(result[2], equals([3.0, 4.0]));
+
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  group('saveCsvToProject', () {
+    test('saves CSV content to a project directory', () async {
+      final projectName = 'TestProject';
+      final content = 'Fe,Ca\n100,200';
+
+      // Run the function normally
+      await saveCsvToProject(projectName, content);
+
+      // Search for the saved file in known locations
+      final externalDir = await getSafeStorageDir();
+      final projectDir = Directory('${externalDir.path}/projects/$projectName');
+      final files = projectDir.listSync();
+
+      expect(files, isNotEmpty);
+      final savedFile = files.firstWhere(
+        (f) => f.path.endsWith('.csv'),
+        orElse: () => throw Exception('No CSV found'),
+      );
+      final savedContent = await File(savedFile.path).readAsString();
+
+      expect(savedContent, contains('Fe,Ca'));
+      expect(savedContent, contains('100,200'));
+    });
+  });
+}
